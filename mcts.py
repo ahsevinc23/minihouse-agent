@@ -67,15 +67,18 @@ def search(params, _, game: GameState, network_fn: NetworkFn,
     '''
     Each call to search does this for every game in the batch at once:
 
-    - Finds legal actions from the root (game) and run the network to give them scores.
-    - Add random Gumbel noise to the action scores and keep top 16 actions as candidates (exploration).
-    - initialize q values as 0
+    - Finds legal actions from the root (game) and run the network to give them (logits l(a), value v).
+    - Sample Gumbel noise; keep the top 16 actions with highest l(a) + noise
     - Repeat num_simulations times:
-        - Pick one of the candidates, then follow the action with highest network score + q value until reaching an unexplored action.
-        - Play that action, get a value from the network for the reached state, or from the game end
-          (checkmate, stalemate, repetition, move limit).
-        - update visit counts and add that value to the q values (average results) up the path, flipping its sign at each action
-        - Periodically drop the weaker half of the candidates, so later simulations focus on the best ones.
+        - Pick the least-visited remaining candidate
+        - follow the action argmax_a [ π'(a) - N(a) / (1 + ΣN) ]
+
+                where π' = softmax(l(a) + σ(Q(a))), Q(a) = v_mix if a is unvisited,
+                        σ(q) = (50 + max visits) · 0.1 · q  (q rescaled to 0..1 in the node);
+                repeat until reaching an unvisited state-action pair.
+        - Play that action, get (logits l(a), value v) and R (1 = checkmate, else 0) for the resulting state.
+        - start with G = v, update visit counts and add G = R - γG (R if terminal) to the Q values up the path, flipping sign at each step
+        - Periodically drop half of the candidates with lowest l(a) + noise + σ(Q(a))
     - Return the last surviving candidate as the action to play, and softmax(action scores + scaled q values)
       as the training target π.
     - Discard the tree.
