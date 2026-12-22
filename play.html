@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Minihouse</title>
+  <style>
+    :root { color-scheme: light; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; color: #24332c; background: #f3f4ee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 36px 20px 50px; }
+    .wrap { max-width: 960px; margin: auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 26px; }
+    .brand { font-size: 20px; font-weight: 800; letter-spacing: -.05em; }
+    .brand span { color: #648772; }
+    .tag { font-size: 11px; letter-spacing: .13em; color: #71867a; font-weight: 800; }
+    main { display: grid; grid-template-columns: minmax(300px, 584px) minmax(240px, 1fr); gap: 25px; align-items: start; }
+    .arena, .panel { background: #fff; border: 1px solid #e1e7dc; border-radius: 20px; box-shadow: 0 12px 35px #23372c0a; }
+    .arena { padding: 22px; }
+    .player { display: flex; align-items: center; gap: 12px; padding: 2px 0; }
+    .avatar { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; font-size: 25px; background: #e9ede5; color: #263a30; }
+    .avatar.you { color: #fff; background: #738e79; text-shadow: 0 1px 2px #405748; }
+    .name { font-size: 14px; font-weight: 750; }
+    .detail { font-size: 12px; color: #849186; margin-top: 3px; }
+    .reserve { margin-left: auto; display: flex; gap: 4px; }
+    .reserve button { font: inherit; width: 39px; height: 39px; padding: 0; border: 1px solid transparent; border-radius: 9px; background: #f4f6f1; color: #34483a; cursor: pointer; position: relative; font-size: 25px; line-height: 1; }
+    .reserve button.selected { background: #e5f2d9; border-color: #739b61; }
+    .reserve button:disabled { opacity: .25; cursor: default; }
+    .reserve small { position: absolute; right: 3px; bottom: 1px; font: 700 10px ui-sans-serif, system-ui; color: #65806d; }
+    .board { display: grid; grid-template-columns: repeat(6, 1fr); border-radius: 9px; overflow: hidden; margin: 16px 0; border: 1px solid #c9d1bc; }
+    .square { appearance: none; border: 0; padding: 0; position: relative; aspect-ratio: 1; display: grid; place-items: center; cursor: pointer; font-family: "Apple Symbols", "Segoe UI Symbol", "DejaVu Sans", serif; font-size: clamp(35px, 6vw, 65px); line-height: 1; }
+    .square.light { background: #e9ecd9; }
+    .square.dark { background: #88a88f; }
+    .square.last { box-shadow: inset 0 0 0 100px #e2d7563a; }
+    .square.selected { box-shadow: inset 0 0 0 100px #badb75a1; }
+    .square.target::after { content: ""; position: absolute; width: 22%; aspect-ratio: 1; border-radius: 50%; background: #243d3080; pointer-events: none; }
+    .square.target.occupied::after { width: 86%; background: transparent; border: 5px solid #274a3480; }
+    .piece { z-index: 1; pointer-events: none; }
+    .piece.white { color: #fffdf4; text-shadow: 0 2px 1px #334d3d, 1px 0 1px #334d3d, -1px 0 1px #334d3d; }
+    .piece.black { color: #24342e; text-shadow: 0 1px 1px #e2ebd6; }
+    .promoted { position: absolute; z-index: 2; top: 4px; right: 5px; font: bold 13px ui-sans-serif, system-ui; color: #e7bb4a; text-shadow: 0 1px #334d3d; }
+    .coordinate { position: absolute; z-index: 2; font: 700 10px ui-sans-serif, system-ui; color: #49634e; opacity: .8; pointer-events: none; }
+    .rank { top: 5px; left: 6px; } .file { bottom: 5px; right: 6px; }
+    .dark .coordinate { color: #e7f0df; }
+    .panel { padding: 26px; }
+    .eyebrow { color: #7b9984; font-size: 11px; font-weight: 800; letter-spacing: .15em; }
+    h1 { margin: 11px 0 8px; font-size: 27px; line-height: 1.1; letter-spacing: -.05em; }
+    .sub { color: #829086; font-size: 14px; line-height: 1.55; margin: 0; }
+    .status { display: flex; gap: 10px; align-items: center; border-radius: 12px; background: #f2f6ee; color: #3c6149; font-size: 14px; font-weight: 700; padding: 15px; margin: 25px 0 12px; }
+    .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #82ae78; }
+    .busy .dot { animation: pulse 1s infinite alternate; }
+    @keyframes pulse { to { opacity: .25; } }
+    .info { color: #748378; font-size: 12px; min-height: 18px; line-height: 1.5; }
+    .new, .retry { width: 100%; border: 0; border-radius: 11px; padding: 13px; background: #334f3c; color: white; font: 700 13px ui-sans-serif, system-ui; cursor: pointer; margin-top: 20px; }
+    .new:disabled { opacity: .45; cursor: default; }
+    .retry { background: #e9efe5; color: #334f3c; margin-top: 8px; }
+    .rules { border-top: 1px solid #edf0e9; margin-top: 25px; padding-top: 20px; }
+    .rules strong { font-size: 12px; }
+    .rules p { color: #829086; font-size: 12px; line-height: 1.65; margin: 8px 0 0; }
+    dialog { border: 1px solid #dfe6dc; border-radius: 16px; box-shadow: 0 20px 70px #263d3033; padding: 22px; color: #263d30; }
+    dialog::backdrop { background: #19271fa0; }
+    .choices { display: flex; gap: 8px; margin-top: 18px; }
+    .choices button, .cancel { border: 1px solid #dae4d7; border-radius: 9px; background: #f4f7f1; padding: 10px 15px; font: 700 14px ui-sans-serif, system-ui; color: #344d3c; cursor: pointer; }
+    .cancel { background: transparent; margin-top: 12px; width: 100%; }
+    @media (max-width: 720px) { body { padding: 20px 12px; } header { margin-bottom: 16px; } main { grid-template-columns: 1fr; gap: 12px; } .arena, .panel { padding: 16px; border-radius: 15px; } .panel { padding: 20px; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="brand">mini<span>house.</span></div><div class="tag">SEN × MODEL</div></header>
+  <main>
+    <section class="arena" aria-label="Oyun tahtası">
+      <div class="player">
+        <div class="avatar">♚</div>
+        <div><div class="name">Model</div><div class="detail" id="model-details">Siyah</div></div>
+        <div class="reserve" id="black-reserve" aria-label="Modelin yedeği"></div>
+      </div>
+      <div class="board" id="board"></div>
+      <div class="player">
+        <div class="avatar you">♔</div>
+        <div><div class="name">Sen</div><div class="detail">Beyaz</div></div>
+        <div class="reserve" id="white-reserve" aria-label="Senin yedeğin"></div>
+      </div>
+    </section>
+    <aside class="panel">
+      <div class="eyebrow">BİR OYUN OYNAYALIM</div>
+      <h1>Hamle sırası sende.</h1>
+      <p class="sub">Taşını seç, ardından gitmek istediğin kareye tıkla.</p>
+      <div class="status" id="status"><span class="dot"></span><span id="status-text">Yükleniyor</span></div>
+      <div class="info" id="info"></div>
+      <button class="new" id="reset">Yeni oyun</button>
+      <button class="retry" id="retry" hidden>Model hamlesini tekrar dene</button>
+      <div class="rules">
+        <strong>Minihouse kuralları</strong>
+        <p>6×6 tahta ve birer piyonla başlarsınız. Aldığın taşları yedekten seçip boş bir kareye bırakabilirsin. Piyon son sırada kale, at veya file dönüşür.</p>
+      </div>
+    </aside>
+  </main>
+</div>
+<dialog id="promotion"><strong>Hangi taşa dönüşsün?</strong><div class="choices" id="choices"></div><button class="cancel" id="cancel">Vazgeç</button></dialog>
+<script>
+  const boardElement = document.querySelector("#board");
+  const statusText = document.querySelector("#status-text");
+  const statusBox = document.querySelector("#status");
+  const info = document.querySelector("#info");
+  const resetButton = document.querySelector("#reset");
+  const retryButton = document.querySelector("#retry");
+  const promotionDialog = document.querySelector("#promotion");
+  const symbols = {1:"♔",2:"♖",3:"♖",4:"♘",5:"♘",6:"♗",7:"♗",8:"♙",
+                   "-1":"♚","-2":"♜","-3":"♜","-4":"♞","-5":"♞","-6":"♝","-7":"♝","-8":"♟"};
+  const names = {1:"şah",2:"kale",3:"kale",4:"at",5:"at",6:"fil",7:"fil",8:"piyon"};
+  const bankPieces = [2,4,6,8];
+  let state, selected = null, busy = false;
+
+  async function api(path, data) {
+    const response = await fetch(path, data === undefined ? {} : {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Bir hata oluştu.");
+    return result;
+  }
+
+  function reserve(element, counts, black) {
+    element.replaceChildren();
+    counts.forEach((count, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.disabled = black || !count || busy || !!state.result || state.turn !== "white";
+      button.className = selected?.drop === index ? "selected" : "";
+      button.title = names[bankPieces[index]] + " · " + count;
+      button.textContent = symbols[black ? -bankPieces[index] : bankPieces[index]];
+      const badge = document.createElement("small");
+      badge.textContent = count;
+      button.append(badge);
+      button.onclick = () => { selected = {drop:index}; render(); };
+      element.append(button);
+    });
+  }
+
+  function render() {
+    boardElement.replaceChildren();
+    const options = selected ? state.moves.filter(move =>
+      selected.drop !== undefined ? move.drop === selected.drop : move.drop < 0 && move.from === selected.square
+    ) : [];
+    state.board.forEach((piece, index) => {
+      const square = document.createElement("button");
+      const target = options.some(move => move.to === index);
+      square.type = "button";
+      square.className = "square " + ((Math.floor(index / 6) + index % 6) % 2 ? "dark" : "light");
+      if (state.last_move.includes(index)) square.classList.add("last");
+      if (selected?.square === index) square.classList.add("selected");
+      if (target) square.classList.add("target");
+      if (piece) square.classList.add("occupied");
+      const coordinate = "abcdef"[index % 6] + (6 - Math.floor(index / 6));
+      square.setAttribute("aria-label", coordinate + (piece ? " " + (piece > 0 ? "beyaz " : "siyah ") + names[Math.abs(piece)] : " boş"));
+      if (piece) {
+        const span = document.createElement("span");
+        span.className = "piece " + (piece > 0 ? "white" : "black");
+        span.textContent = symbols[piece];
+        square.append(span);
+        if ([3,5,7].includes(Math.abs(piece))) {
+          const star = document.createElement("span");
+          star.className = "promoted";
+          star.textContent = "•";
+          square.append(star);
+        }
+      }
+      if (index % 6 === 0) {
+        const rank = document.createElement("span");
+        rank.className = "coordinate rank";
+        rank.textContent = 6 - Math.floor(index / 6);
+        square.append(rank);
+      }
+      if (index >= 30) {
+        const file = document.createElement("span");
+        file.className = "coordinate file";
+        file.textContent = "abcdef"[index % 6];
+        square.append(file);
+      }
+      square.onclick = () => selectSquare(index, options);
+      boardElement.append(square);
+    });
+    reserve(document.querySelector("#white-reserve"), state.white_bank, false);
+    reserve(document.querySelector("#black-reserve"), state.black_bank, true);
+    document.querySelector("#model-details").textContent = "Siyah · " + state.model_step.toLocaleString("tr-TR") + ". adım";
+    statusText.textContent = state.result || (busy || state.turn === "black" ? "Model düşünüyor..." : "Sıra sende");
+    statusBox.classList.toggle("busy", busy || state.turn === "black" && !state.result);
+    info.textContent = state.result ? (state.ply + " hamle oynandı.") : state.check && state.turn === "white" ? "Şah çekildi!" : state.ply + " hamle · " + state.simulations + " MCTS simülasyonu";
+    resetButton.disabled = busy;
+  }
+
+  function choosePromotion(moves) {
+    return new Promise(resolve => {
+      const choices = document.querySelector("#choices");
+      choices.replaceChildren();
+      moves.forEach(move => {
+        const button = document.createElement("button");
+        button.textContent = ({3:"♖ Kale",5:"♘ At",7:"♗ Fil"})[move.promotion];
+        button.onclick = () => { promotionDialog.close(); resolve(move); };
+        choices.append(button);
+      });
+      document.querySelector("#cancel").onclick = () => { promotionDialog.close(); resolve(null); };
+      promotionDialog.oncancel = () => resolve(null);
+      promotionDialog.showModal();
+    });
+  }
+
+  async function selectSquare(index, options) {
+    if (busy || state.result || state.turn !== "white") return;
+    const candidates = options.filter(move => move.to === index);
+    if (candidates.length) {
+      const move = candidates.length === 1 ? candidates[0] : await choosePromotion(candidates);
+      if (!move) return;
+      busy = true;
+      selected = null;
+      retryButton.hidden = true;
+      render();
+      try {
+        state = await api("/api/move", {action:move.id});
+        render();
+        if (!state.result) await playModel();
+      } catch (error) {
+        info.textContent = error.message;
+      } finally {
+        busy = false;
+        render();
+      }
+    } else {
+      selected = state.board[index] > 0 ? {square:index} : null;
+      render();
+    }
+  }
+
+  async function playModel() {
+    busy = true;
+    render();
+    try {
+      state = await api("/api/model", {});
+      retryButton.hidden = true;
+    } catch (error) {
+      retryButton.hidden = false;
+      throw error;
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  resetButton.onclick = async () => {
+    busy = true;
+    render();
+    try { state = await api("/api/reset", {}); selected = null; retryButton.hidden = true; }
+    catch (error) { info.textContent = error.message; }
+    finally { busy = false; render(); }
+  };
+  retryButton.onclick = () => playModel().catch(error => { info.textContent = error.message; });
+  api("/api/state").then(current => {
+    state = current;
+    render();
+    if (state.turn === "black" && !state.result) playModel().catch(error => { info.textContent = error.message; });
+  }).catch(error => { statusText.textContent = error.message; });
+</script>
+</body>
+</html>
