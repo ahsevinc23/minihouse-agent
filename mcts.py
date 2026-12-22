@@ -15,7 +15,7 @@ _NO_PATH = jnp.zeros((1, 2), jnp.uint32)
 
 class Node(NamedTuple):
     State: BoardState
-    actionsSeen: jax.Array  #this one is bounded by max depth so it takes less space than the one in GameState
+    MovesSeen: jax.Array  #this one is bounded by max depth so it takes less space than the one in GameState
     depth: jax.Array
 
 
@@ -26,16 +26,16 @@ def action_outcome(game: GameState, state: BoardState, moves_seen: jax.Array = _
     hash = state.hash()
     times_seen_on_path = jnp.all(moves_seen == hash, -1) & (jnp.arange(len(moves_seen)) < depth - 1)
     repeated_third_time = game.times_seen(hash) + times_seen_on_path.sum() >= 2
-    is_terminal = no_actions | repeated_third_time | (game.movesCount + depth >= MAX_MOVES)
-    reward = (no_actions & has_check(state.Board)).astype(jnp.float32) #1 if win, -1 if lose, 0 othw
+    is_terminal = no_actions | repeated_third_time | (game.MovesCount + depth >= MAX_MOVES)
+    reward = (no_actions & has_check(state.Board)).astype(jnp.float32) #1 if win, 0 othw (loser's -1 comes from the sign flip)
     return is_terminal, reward, legal_actions
 
 
 def _expand(game: GameState, node: Node, action: jax.Array, gamma: float):
     state = get_next_state(node.State, action)
     depth = node.depth + 1
-    is_terminal, reward, legal_actions = action_outcome(game, state, node.actionsSeen, depth)
-    child = Node(state, node.actionsSeen.at[node.depth].set(state.hash()), depth)
+    is_terminal, reward, legal_actions = action_outcome(game, state, node.MovesSeen, depth)
+    child = Node(state, node.MovesSeen.at[node.depth].set(state.hash()), depth)
     discount = jnp.where(is_terminal, 0.0, -gamma) #discount is 0 for terminal states and -gamma for normal
     return child, reward, discount, legal_actions
 
