@@ -1,0 +1,87 @@
+from functools import partial
+from typing import Callable, NamedTuple
+import jax
+import jax.numpy as jnp
+import mctx
+from board_state import BoardState
+from game_state import GameState, MAX_MOVES
+from action_generator import get_legal_actions, get_next_state, has_check
+
+# (params, batched boards) -> (policy logits (B, N_ACTIONS), values (B,)), from the view of the side to move
+NetworkFn = Callable[[object, BoardState], tuple[jax.Array, jax.Array]]
+_ILLEGAL_LOGIT = -1e9
+_NO_PATH = jnp.zeros((1, 2), jnp.uint32)
+
+
+class Node(NamedTuple):
+    State: BoardState
+    actionsSeen: jax.Array  #this one is bounded by max depth so it takes less space than the one in GameState
+    depth: jax.Array
+
+
+def action_outcome(game: GameState, state: BoardState, moves_seen: jax.Array = _NO_PATH, depth: jax.Array = 1):
+    '''for a position `depth` actions after `game`: (is_terminal, reward for the last player, legal actions)'''
+    legal_actions = get_legal_actions(state)
+    no_actions = ~legal_actions.any()
+    hash = state.hash()
+    times_seen_on_path = jnp.all(moves_seen == hash, -1) & (jnp.arange(len(moves_seen)) < depth - 1)
+    repeated_third_time = game.times_seen(hash) + times_seen_on_path.sum() >= 2
+    is_terminal = no_actions | repeated_third_time | (game.movesCount + depth >= MAX_MOVES)
+    reward = (no_actions & has_check(state.Board)).astype(jnp.float32) #1 if win, -1 if lose, 0 othw
+    return is_terminal, reward, legal_actions
+
+
+def _expand(game: GameState, node: Node, action: jax.Array, gamma: float):
+    state = get_next_state(node.State, action)
+    depth = node.depth + 1
+    is_terminal, reward, legal_actions = action_outcome(game, state, node.actionsSeen, depth)
+    child = Node(state, node.actionsSeen.at[node.depth].set(state.hash()), depth)
+    discount = jnp.where(is_terminal, 0.0, -gamma) #discount is 0 for terminal states and -gamma for normal
+    return child, reward, discount, legal_actions
+
+
+def _make_recurrent_fn(games: GameState, network_fn: NetworkFn, gamma: float):
+    '''needed for mctx'''
+    def recurrent_fn(params, _, actions, nodes):
+        children, rewards, discounts, legal_actions = jax.vmap(_expand, (0, 0, 0, None))(games, nodes, actions, gamma)
+        logits, values = network_fn(params, children.State)
+        return mctx.RecurrentFnOutput(
+            reward=rewards,
+            discount=discounts,
+            prior_logits=jnp.where(legal_actions, logits, _ILLEGAL_LOGIT),
+            value=values,
+        ), children
+    return recurrent_fn
+
+
+def _make_root(params, game: GameState, network_fn: NetworkFn, legal_actions: jax.Array, max_depth: int):
+    logits, values = network_fn(params, game.State)
+    batch_size = values.shape[0]
+    nodes = Node(game.State, jnp.zeros((batch_size, max_depth, 2), jnp.uint32), jnp.zeros(batch_size, jnp.int32))
+    return mctx.RootFnOutput(prior_logits=jnp.where(legal_actions, logits, _ILLEGAL_LOGIT), value=values, embedding=nodes)
+
+
+@partial(jax.jit, static_argnames=("network_fn", "num_simulations", "max_depth"))
+def search(params, _, game: GameState, network_fn: NetworkFn,
+           num_simulations: int, max_depth: int, gamma: float = 1.0) -> mctx.PolicyOutput:
+    '''
+    Each call to search does this for every game in the batch at once:
+
+    - Finds legal actions from the root (game) and run the network to give them scores.
+    - Add random Gumbel noise to the action scores and keep top 16 actions as candidates (exploration).
+    - initialize q values as 0
+    - Repeat num_simulations times:
+        - Pick one of the candidates, then follow the action with highest network score + q value until reaching an unexplored action.
+        - Play that action, get a value from the network for the reached state, or from the game end
+          (checkmate, stalemate, repetition, move limit).
+        - update visit counts and add that value to the q values (average results) up the path, flipping its sign at each action
+        - Periodically drop the weaker half of the candidates, so later simulations focus on the best ones.
+    - Return the last surviving candidate as the action to play, and softmax(action scores + scaled q values)
+      as the training target π.
+    - Discard the tree.
+    '''
+    legal_actions = jax.vmap(get_legal_actions)(game.State)
+    root = _make_root(params, game, network_fn, legal_actions, max_depth)
+    return mctx.gumbel_muzero_policy(
+        params, _, root, _make_recurrent_fn(game, network_fn, gamma),
+        num_simulations=num_simulations, max_depth=max_depth, invalid_actions=~legal_actions)
